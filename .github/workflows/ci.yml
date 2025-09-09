@@ -1,0 +1,47 @@
+name: DAG CI
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'dags/**'
+      - 'plugins/**'
+  pull_request:
+    paths:
+      - 'dags/**'
+      - 'plugins/**'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.10'
+
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run tests
+        run: pytest -q
+
+  # optional step: notify ArgoCD to speed up sync (if you use ArgoCD token)
+  notify-argocd:
+    needs: test
+    if: ${{ secrets.ARGOCD_SERVER && secrets.ARGOCD_TOKEN }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger ArgoCD sync
+        env:
+          ARGOCD_SERVER: ${{ secrets.ARGOCD_SERVER }}
+          ARGOCD_TOKEN: ${{ secrets.ARGOCD_TOKEN }}
+        run: |
+          curl -s -k -H "Authorization: Bearer $ARGOCD_TOKEN" \
+            -X POST "$ARGOCD_SERVER/api/v1/applications/airflow/sync" \
+            -H "Content-Type: application/json" \
+            -d '{"prune":false,"strategy":{"hook":false}}'
